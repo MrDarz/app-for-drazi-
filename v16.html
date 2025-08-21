@@ -1,0 +1,947 @@
+```javascript
+// Code.gs
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle('Darzi — Client Console v4')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+```
+
+```html
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Darzi — Client Console v4</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    html,body,#root{height:100%}
+    *{accent-color:#000}
+    .scroll-thin{scrollbar-width:thin}
+  </style>
+</head>
+<body class="bg-white text-black">
+  <div id="root" class="h-full"></div>
+  <script type="text/babel">
+    const {useState,useEffect} = React;
+
+    const LS_KEYS = {
+      clients: 'darzi_clients_v3',
+      fabrics: 'darzi_fabrics_v1',
+      favs: 'darzi_favs_v1',
+      team: 'darzi_team_v1'
+    };
+
+    const STATUS_LIST = ['New','In tailoring','Trial 1','Trial 2','Ready','Delivered'];
+
+    const GARMENT_NAMES = [
+      '2-Piece Suit','3-Piece Suit','Jacket','Pants','Shirt','Vest','Kurta Pajama','Sherwani','Nehru Jacket','Trench Coat'
+    ];
+
+    const PANELABLE = ['Jacket','Pants','Shirt','Vest'];
+
+    const MEAS_SCHEMA = {
+      Jacket: [
+        'Other length','Jacket Length','Shoulder','Shoulder to Elbow','Sleeve Length (R)','Sleeve Length (L)','Cross Back','Natural Waist','Armhole (fixed)','Biceps (flexed)'
+      ],
+      Pants: [
+        'Wearing Waist','Seat / Hip','Front Crouch (sitting)','Front Rise (standing)','Back Rise (standing)','Inseam (R)','Inseam (L)','Outseam','Thigh (10cm below crotch)','Knee','Bottom Opening','Calf'
+      ],
+      Shirt: [
+        'Neck','Shoulder Width (ptp)','Sleeve Length (R)','Sleeve Length (L)','Chest','Waist','Seat / Hip','Bicep','Wrist','Shirt Length'
+      ],
+      Vest: [
+        'Neck','Front','Shoulder to Bellybutton','Chest','Waist','Seat / Hip','Front Length','Back Length'
+      ],
+      Custom: []
+    };
+
+    // ===== Posture (expanded) =====
+    const POSTURE_ENUMS = {
+      stance: ['Normal','Forward leaning','Erect','Other'],
+      shoulderSlope: ['Sloped','Normal','Squared','Other'],
+      backShape: ['Flat','Normal','Curved','Other'],
+      scapular: ['None','Mild','Marked','Other'],
+      chestPosture: ['In','Normal','Out','Other'],
+      pelvisTilt: ['Anterior','Neutral','Posterior','Other'],
+      belly: ['Thin','Normal','Pot belly','Athletic','Heavy','Other'],
+      seatShape: ['Curve','Flat','Normal','Prominent','Other'],
+      overallBuild: ['Thin','Normal','Athletic','Heavy','Other'],
+      shoulderEven: ['Yes','Left more down','Right more down','Other'],
+      shoulderCurve: ['Forward','Erect','Normal','Other'],
+      upperBack: ['Straight','Normal','Forward','Other'],
+      lowerBack: ['Straight','Normal','Other'],
+      calfShape: ['Normal','Curved','Other'],
+      pantWaistHeight: ['Low rise','Mid rise','High rise','Other'],
+      pantBackAngle: ['High at the back','Normal','Other'],
+      neckHeight: ['Short','Normal','Long','Other'],
+      neckPosition: ['Forward','Erect','Normal','Other'],
+      armPosition: ['Forward','Straight','Normal','Other'],
+      armLengthSymmetry: ['Even','Right longer','Left longer','Other']
+    };
+
+    const DEFAULT_POSTURE = {
+      stance: 'Normal',
+      shoulderSlope: 'Normal',
+      backShape: 'Normal',
+      scapular: 'None',
+      chestPosture: 'Normal',
+      pelvisTilt: 'Neutral',
+      belly: 'Normal',
+      seatShape: 'Normal',
+      overallBuild: 'Normal',
+      shoulderEven: 'Yes',
+      shoulderCurve: 'Normal',
+      upperBack: 'Normal',
+      lowerBack: 'Normal',
+      calfShape: 'Normal',
+      pantWaistHeight: 'Mid rise',
+      pantBackAngle: 'Normal',
+      neckHeight: 'Normal',
+      neckPosition: 'Normal',
+      armPosition: 'Normal',
+      armLengthSymmetry: 'Even',
+      notes: ''
+    };
+
+    const DEFAULT_POSTURE_ORDER = [
+      'stance','overallBuild','shoulderSlope','shoulderEven','shoulderCurve',
+      'upperBack','lowerBack','backShape','scapular','chestPosture',
+      'pelvisTilt','belly','seatShape','neckHeight','neckPosition',
+      'armPosition','armLengthSymmetry','calfShape','pantWaistHeight','pantBackAngle'
+    ];
+
+    // ===== DESIGN OPTIONS (base, extensible) =====
+    const DESIGN_OPTIONS = {
+      Jacket: {
+        'Lapel Style': ['Notch Lapel','Slim Notch Lapel','Wide Notch Lapel','Slime Peak Lapel','Peak Lapel','Wide Curved Peak Lapel','Shawl Lapel','Wide Shawl Lapel','Bib Shawl Lapel','Other'],
+        'Button Closure': ['Single Button','Double Button','Triple Button','Triple Button with Roll','Four Button Double Breasted','Six Button Double Breasted'],
+        'Button Type (text)': 'text',
+        'Chest Pocket': ['Standard','Patch','Patch with Flaps','Other'],
+        'Jacket Pocket': ['Normal Straight with Flap','Slanted','Patch','Patch with Flap','Besom Straight','Besom Slant','Other'],
+        'Ticket Pocket': ['Yes','No'],
+        'Tuxedo': ['Yes','No'],
+        'Color of Satin (text)': 'text',
+        'Shoulder Style': ['Roped','Standard','Soft','Unconstructed with Pleats','Other'],
+        'Elbow Pads': ['Yes','No'],
+        'Lining': ['Full','Half','None'],
+        'Lining Color & Design (text)': 'text',
+        'Number of Vents': ['None','Single','Double','Other'],
+        'Structure': ['Full Canvas','Half Canvas','Unstructured','Other'],
+        'Personalise Options': ['Lapel Button Holes','Surgeon Cuffs','Sleeve Ribon','Lapel Tab'],
+        'Notes': 'textarea'
+      },
+      Pants: {
+        'Waist Style': ['Belt Loops','Side Tabs','One Button Extended','Two Button Extended','No Loops with Elastic','Draw Strings','None','Other'],
+        'Side Pockets': ['Standard','Jean','On Seam','Besom'],
+        'Left Back Pocket': ['Standard with Button','Standard without Button'],
+        'Right Back Pocket': ['Standard with Button','Standard without Button','Flap with Button','None'],
+        'Pleat': ['None','One','Two'],
+        'Lining': ['Standard Front','Front and Back','None'],
+        'Button Color (text)': 'text',
+        'Notes': 'textarea'
+      },
+      Shirt: {
+        'Back Style (lining)': ['Lining without Strap','Lining with Strap','Fabric without Strap','Fabric with Strap'],
+        'Lining Fabric (text)': 'text',
+        'Button Color (text)': 'text',
+        'Collar Style': ['Short Point','Large Cut','Long Point','Band Collar','Round Collar','Middle Spread','Winged Collar','Hidden Button Down','Middle Point','Cut Away','Button Down','Narrow Spread','Curved Spread'],
+        'Collar Firmness': ['Soft','Standard','Firm'],
+        'Full Collar Contrast': ['Yes','No'],
+        'Collar Color (text)': 'text',
+        'Cuff Style': ['Hexagonal Cuff One Button','Napolitan','Round Cuff One Button','Round Cuff Two Button','Square French Cuff','Hexagonal Cuff Two Button','Hexagonal French Cuff'],
+        'Full Cuff Contrast': ['Yes','No'],
+        'Cuff Color (text)': 'text',
+        'Shirt Pocket': ['Right Pocket','Left Pocket','Both Sides','None'],
+        'Placket Style': ['Tuxedo Shirt plain with Studs','Classic Placket','Tuxedo Shirt pleated with Studs','Hidden Buttons','Tuxedo Shirt with Studs and Pique','Plain'],
+        'Back Pleats': ['Box Pleats','Side Pleats','Plain Pleats'],
+        'Darts': ['Yes','No'],
+        'Extra Notes (text)': 'text',
+        'Notes': 'textarea'
+      },
+      Vest: {
+        'Lapel Style': ['Notch','Peak','Shawl','U Lapel','None'],
+        'Button Closing': ['4 Buttons','5 Buttons','6 Buttons','6 Buttons Double Breasted','8 Buttons Double Breasted'],
+        'Chest Pocket': ['None','Left','Right','Left and Right'],
+        'Side Pocket': ['Normal','Besom','None'],
+        'Notes': 'textarea'
+      }
+    };
+
+    // ===== Helpers
+    function idForGarment(name){
+      return 'gar_' + String(name||'').toLowerCase().replace(/[^a-z0-9]+/g,'_');
+    }
+    function loadJSON(key, fallback){
+      try{ const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+      catch(e){ console.error('loadJSON failed', key, e); return fallback; }
+    }
+    function saveJSON(key, value){
+      try{ localStorage.setItem(key, JSON.stringify(value)); }
+      catch(e){ console.error('saveJSON failed', key, e); }
+    }
+    function deepClone(o){ return JSON.parse(JSON.stringify(o)); }
+    function computeBalance(price, deposit){
+      const p=Number(price)||0, d=Number(deposit)||0; return Math.max(0, p-d);
+    }
+    function ensureMeasCategory(obj, cat){
+      if(!obj[cat]) obj[cat] = {};
+      for(const field of (MEAS_SCHEMA[cat]||[])){
+        if(typeof obj[cat][field] !== 'object') obj[cat][field] = { value: '', unit: 'cm' };
+        if(!obj[cat][field].unit) obj[cat][field].unit = 'cm';
+        if(obj[cat][field].value===undefined) obj[cat][field].value='';
+      }
+    }
+
+    function panesFromType(type){
+      const set = new Set();
+      if(type==='3-Piece Suit'){ set.add('Jacket'); set.add('Pants'); set.add('Vest'); }
+      else if(type==='2-Piece Suit'){ set.add('Jacket'); set.add('Pants'); }
+      else if(PANELABLE.includes(type)) set.add(type);
+      return Array.from(set);
+    }
+
+    function panesFromOldGarments(arr){
+      const set = new Set();
+      (arr||[]).forEach(g=>{
+        const n = (typeof g==='string'? g : g?.name)||'';
+        if(n==='3-Piece Suit'){ set.add('Jacket'); set.add('Pants'); set.add('Vest'); }
+        else if(n==='2-Piece Suit'){ set.add('Jacket'); set.add('Pants'); }
+        else if(PANELABLE.includes(n)) set.add(n);
+      });
+      return Array.from(set);
+    }
+
+    // ===== HOTFIX: Defensive migration on load =====
+    function migrateClients(){
+      let clients = loadJSON(LS_KEYS.clients, []);
+      if(!Array.isArray(clients)) clients = [];
+      let changed = false;
+      for(const c of clients){
+        if(!c.measurements || typeof c.measurements !== 'object') { c.measurements = { Jacket:{}, Pants:{}, Shirt:{}, Vest:{}, Custom:{} }; changed=true; }
+        if(!c.measurementOrder || typeof c.measurementOrder !== 'object') { c.measurementOrder = {}; changed=true; }
+        for(const cat of Object.keys(MEAS_SCHEMA)){
+          ensureMeasCategory(c.measurements, cat);
+          if(!Array.isArray(c.measurementOrder[cat])){ c.measurementOrder[cat] = deepClone(MEAS_SCHEMA[cat]); changed=true; }
+          else{
+            const want = MEAS_SCHEMA[cat];
+            for(const f of want){ if(!c.measurementOrder[cat].includes(f)) { c.measurementOrder[cat].push(f); changed=true; } }
+          }
+        }
+        if(!c.posture || typeof c.posture !== 'object'){ c.posture = deepClone(DEFAULT_POSTURE); changed=true; }
+        else{ for(const k of Object.keys(DEFAULT_POSTURE)){ if(c.posture[k]===undefined){ c.posture[k]=DEFAULT_POSTURE[k]; changed=true; } } }
+        if(!Array.isArray(c.postureOrder)) { c.postureOrder = deepClone(DEFAULT_POSTURE_ORDER); changed=true; }
+
+        if(!Array.isArray(c.orders)) { c.orders = []; changed=true; }
+        for(const o of c.orders){
+          // Back-compat garments array
+          if(Array.isArray(o.garments)){
+            for(let i=0;i<o.garments.length;i++){
+              if(typeof o.garments[i] === 'string'){
+                o.garments[i] = { id: idForGarment(o.garments[i]), name: o.garments[i] }; changed=true;
+              }
+            }
+          } else { o.garments = []; changed=true; }
+
+          // NEW: items migration (wrap single-old order to one item)
+          if(!Array.isArray(o.items)){
+            const panes = panesFromOldGarments(o.garments);
+            const first = o.garments?.[0]?.name || 'Custom Set';
+            o.items = [{
+              id: 'item_'+(o.id||Date.now()),
+              type: first,
+              panes,
+              fabric: o.fabric||'',
+              panelFabrics: typeof o.panelFabrics==='object' && o.panelFabrics? o.panelFabrics : {},
+              design: typeof o.design==='object' && o.design? o.design : {},
+              monograms: typeof o.monograms==='object' && o.monograms? o.monograms : {},
+              embroideries: typeof o.embroideries==='object' && o.embroideries? o.embroideries : {},
+              qty: 1,
+              price: Number(o.price)||0
+            }];
+            // Keep old fields but ensure objects for future
+            if(typeof o.panelFabrics!=='object'||!o.panelFabrics) o.panelFabrics={};
+            if(typeof o.design!=='object'||!o.design) o.design={};
+            if(typeof o.monograms!=='object'||!o.monograms) o.monograms={};
+            if(typeof o.embroideries!=='object'||!o.embroideries) o.embroideries={};
+            changed=true;
+          }
+
+          // Ensure each item sub-objects
+          if(Array.isArray(o.items)){
+            for(const it of o.items){
+              if(!Array.isArray(it.panes)) it.panes = panesFromType(it.type);
+              if(typeof it.panelFabrics!=='object'||!it.panelFabrics) it.panelFabrics={};
+              if(typeof it.design!=='object'||!it.design) it.design={};
+              if(typeof it.monograms!=='object'||!it.monograms) it.monograms={};
+              if(typeof it.embroideries!=='object'||!it.embroideries) it.embroideries={};
+              for(const p of PANELABLE){ if(!it.design[p]) it.design[p]={}; if(!Array.isArray(it.monograms[p])) it.monograms[p]=[]; if(!Array.isArray(it.embroideries[p])) it.embroideries[p]=[]; }
+              it.qty = Number(it.qty)||1; it.price=Number(it.price)||0;
+            }
+          }
+
+          // Order-level numbers & flags
+          o.price = (Array.isArray(o.items)? o.items.reduce((s,x)=> s + (Number(x.price)||0)*(Number(x.qty)||1), 0) : (Number(o.price)||0));
+          o.deposit = Number(o.deposit)||0;
+          o.balance = computeBalance(o.price,o.deposit);
+          if(!STATUS_LIST.includes(o.status)) o.status = 'New';
+          if(typeof o.crossedOut!=='boolean') o.crossedOut = false;
+
+          // Ensure arrays
+          if(!Array.isArray(o.alterationLog)) o.alterationLog = o.alterationLog||[];
+        }
+        if(!Array.isArray(c.alterationLog)) { c.alterationLog = []; changed=true; }
+        if(!Array.isArray(c.files)) { c.files = []; changed=true; }
+        if(!Array.isArray(c.links)) { c.links = []; changed=true; }
+      }
+      if(changed) saveJSON(LS_KEYS.clients, clients);
+      return clients;
+    }
+
+    function readAllState(){
+      const clients = migrateClients();
+      const fabrics = loadJSON(LS_KEYS.fabrics, []);
+      const favs = loadJSON(LS_KEYS.favs, {});
+      const team = loadJSON(LS_KEYS.team, []);
+      return {clients,fabrics,favs,team};
+    }
+
+    // ====== UI primitives
+    function Box({title,children,actions}){
+      return (
+        <div className="border border-black rounded-xl p-4 mb-4">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-semibold text-lg">{title}</h3>
+            <div className="flex gap-2">{actions}</div>
+          </div>
+          <div>{children}</div>
+        </div>
+      );
+    }
+    function Button({children,onClick,className,disabled,type}){
+      return (
+        <button type={type||'button'} disabled={disabled} onClick={onClick} className={("px-3 py-2 border border-black rounded-lg hover:bg-black hover:text-white transition disabled:opacity-50 ")+ (className||'')}>{children}</button>
+      );
+    }
+    function Input({value,onChange,placeholder,type,className}){
+      return <input type={type||'text'} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} className={("w-full px-3 py-2 border border-black rounded-lg outline-none ")+ (className||'')} />;
+    }
+    function Select({value,onChange,options,className}){
+      return (
+        <select value={value} onChange={e=>onChange(e.target.value)} className={("w-full px-3 py-2 border border-black rounded-lg outline-none bg-white ")+ (className||'')}>
+          {options.map(o=> <option key={String(o)} value={o}>{o}</option>)}
+        </select>
+      );
+    }
+    function TextArea({value,onChange,placeholder,className,rows}){
+      return <textarea value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder} rows={rows||4} className={("w-full px-3 py-2 border border-black rounded-lg outline-none ")+ (className||'')} />;
+    }
+
+    function fileToDataUrl(file){
+      return new Promise((resolve,reject)=>{ const r = new FileReader(); r.onerror = reject; r.onload = ()=> resolve(r.result); r.readAsDataURL(file); });
+    }
+
+    function DraggableChips({items,onReorder,renderItem}){
+      const [dragIdx,setDragIdx] = useState(null);
+      function handleDragStart(idx){ setDragIdx(idx); }
+      function handleDrop(idx){ if(dragIdx===null) return; const arr = items.slice(); const [m] = arr.splice(dragIdx,1); arr.splice(idx,0,m); setDragIdx(null); onReorder(arr); }
+      return (
+        <div className="flex flex-wrap gap-2">
+          {items.map((it,idx)=> (
+            <div key={idx} draggable onDragStart={()=>handleDragStart(idx)} onDragOver={e=>e.preventDefault()} onDrop={()=>handleDrop(idx)} className="px-3 py-1 border border-black rounded-full cursor-move select-none">{renderItem?renderItem(it,idx):String(it)}</div>
+          ))}
+        </div>
+      );
+    }
+
+    function ErrorBoundary({children}){
+      const [err,setErr] = useState(null);
+      return err ? (
+        <div className="p-4 border border-black rounded-xl bg-white">
+          <div className="font-semibold mb-2">Something went wrong in this section.</div>
+          <div className="text-sm">{String(err)}</div>
+        </div>
+      ) : (<ErrorCatcher onError={setErr}>{children}</ErrorCatcher>);
+    }
+    class ErrorCatcher extends React.Component{ componentDidCatch(e){ this.props.onError(e?.message||'Unknown error'); } render(){ return this.props.children; } }
+
+    // ===== Tabs
+    function Sidebar({clients,selectedId,onSelect,onAdd,onDelete,onExport,onImport,onBackup,onRestore,onReset}){
+      const [q,setQ] = useState('');
+      const filtered = clients.filter(c=>{ const t=(q||'').toLowerCase(); return [c.name,c.phone,c.email].filter(Boolean).some(v=>String(v).toLowerCase().includes(t)); });
+      return (
+        <div className="w-80 shrink-0 border-r border-black h-full flex flex-col">
+          <div className="p-3 border-b border-black"><div className="font-bold text-xl">Darzi — Client Console v4</div></div>
+          <div className="p-3 flex gap-2"><Button onClick={onAdd}>New Client</Button><Button onClick={onExport}>Export</Button></div>
+          <div className="px-3"><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search name/phone/email" className="w-full px-3 py-2 border border-black rounded-lg" /></div>
+          <div className="p-3 overflow-auto scroll-thin grow">
+            {filtered.map(c=> (
+              <div key={c.id} className={("p-2 border border-black rounded-lg mb-2 cursor-pointer ")+ (selectedId===c.id? 'bg-black text-white':'bg-white')} onClick={()=>onSelect(c.id)}>
+                <div className="font-semibold">{c.name||'Unnamed'}</div>
+                <div className="text-xs opacity-70">{c.phone||''} {c.email? '· '+c.email:''}</div>
+              </div>
+            ))}
+          </div>
+          <div className="p-3 border-t border-black grid grid-cols-2 gap-2">
+            <label className="col-span-2 border border-black rounded-lg p-2 text-center cursor-pointer">Import<input type="file" accept="application/json" className="hidden" onChange={onImport} /></label>
+            <Button onClick={onBackup}>Backup All</Button>
+            <label className="border border-black rounded-lg p-2 text-center cursor-pointer">Restore All<input type="file" accept="application/json" className="hidden" onChange={onRestore} /></label>
+            <Button className="col-span-2" onClick={onReset}>Reset All</Button>
+            <div className="col-span-2 text-xs opacity-60">Local only · Black & White</div>
+          </div>
+        </div>
+      );
+    }
+
+    function TabBar({tabs,tab,setTab}){
+      return (
+        <div className="border-b border-black flex overflow-x-auto">
+          {tabs.map(t=> (
+            <button key={t} onClick={()=>setTab(t)} className={("px-4 py-3 border-r border-black ")+ (tab===t? 'bg-black text-white':'bg-white')}>{t}</button>
+          ))}
+        </div>
+      );
+    }
+
+    function InfoTab({client,onChange}){
+      const v = client || {};
+      return (
+        <div className="p-4 grid md:grid-cols-2 gap-4">
+          <Box title="Contact">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="col-span-2"><Input value={v.name||''} onChange={x=>onChange({...v,name:x})} placeholder="Full name" /></div>
+              <Input value={v.phone||''} onChange={x=>onChange({...v,phone:x})} placeholder="Phone" />
+              <Input value={v.email||''} onChange={x=>onChange({...v,email:x})} placeholder="Email" />
+              <div className="col-span-2"><Input value={v.info?.address||''} onChange={x=>onChange({...v,info:{...(v.info||{}),address:x}})} placeholder="Address" /></div>
+              <div className="col-span-2"><Input value={v.info?.driveFolderUrl||''} onChange={x=>onChange({...v,info:{...(v.info||{}),driveFolderUrl:x}})} placeholder="Drive folder URL (optional)" /></div>
+            </div>
+          </Box>
+        </div>
+      );
+    }
+
+    function MeasurementsTab({client,onClientChange}){
+      const [newField,setNewField] = useState('');
+      function ensureClient(){
+        const c = deepClone(client);
+        c.measurements = c.measurements||{Jacket:{},Pants:{},Shirt:{},Vest:{},Custom:{}};
+        c.measurementOrder = c.measurementOrder||{};
+        for(const k of Object.keys(MEAS_SCHEMA)){
+          if(!Array.isArray(c.measurementOrder[k])) c.measurementOrder[k] = deepClone(MEAS_SCHEMA[k]);
+          ensureMeasCategory(c.measurements,k);
+        }
+        c.posture = c.posture||deepClone(DEFAULT_POSTURE);
+        if(!Array.isArray(c.postureOrder)) c.postureOrder = deepClone(DEFAULT_POSTURE_ORDER);
+        return c;
+      }
+      function setMeas(cat,field,patch){ const c=ensureClient(); if(!c.measurements[cat]) c.measurements[cat]={}; if(!c.measurements[cat][field]) c.measurements[cat][field]={value:'',unit:'cm'}; c.measurements[cat][field] = {...c.measurements[cat][field],...patch}; onClientChange(c); }
+      function addCustomField(){ const name=(newField||'').trim(); if(!name) return; const c=ensureClient(); if(!c.measurements.Custom[name]) c.measurements.Custom[name]={value:'',unit:'cm'}; if(!c.measurementOrder.Custom.includes(name)) c.measurementOrder.Custom.push(name); setNewField(''); onClientChange(c); }
+      function loadFull(){ const c=ensureClient(); for(const k of Object.keys(MEAS_SCHEMA)){ c.measurementOrder[k]=deepClone(MEAS_SCHEMA[k]); ensureMeasCategory(c.measurements,k); } onClientChange(c); }
+      function reorder(cat,arr){ const c=ensureClient(); c.measurementOrder[cat]=arr; onClientChange(c); }
+
+      const catKeys = Object.keys(MEAS_SCHEMA);
+      const c = client||{};
+
+      function Posture(){
+        const p = c.posture||DEFAULT_POSTURE; const order = c.postureOrder||DEFAULT_POSTURE_ORDER;
+        function setPosture(k,val){ const cc=ensureClient(); cc.posture[k]=val; onClientChange(cc); }
+        function setNotes(val){ const cc=ensureClient(); cc.posture.notes=val; onClientChange(cc); }
+        function onReorder(arr){ const cc=ensureClient(); cc.postureOrder=arr; onClientChange(cc); }
+        return (
+          <Box title="Body Posture & Notes" actions={<Button onClick={()=>onReorder(DEFAULT_POSTURE_ORDER)}>Reset Order</Button>}>
+            <div className="grid md:grid-cols-4 gap-3 mb-4">
+              {order.map(k=> (
+                <div key={k}>
+                  <div className="text-sm mb-1">{k.replace(/([A-Z])/g,' $1').replace(/^./,s=>s.toUpperCase())}</div>
+                  <Select value={p[k]} onChange={v=>setPosture(k,v)} options={POSTURE_ENUMS[k]||['Normal']} />
+                </div>
+              ))}
+              <div className="md:col-span-4">
+                <div className="text-sm mb-1">Notes</div>
+                <TextArea value={p.notes||''} onChange={setNotes} rows={3} />
+              </div>
+            </div>
+            <div className="text-sm mb-2">Posture summary chips (drag to reorder):</div>
+            <DraggableChips items={order} onReorder={onReorder} renderItem={(k)=> `${k.replace(/([A-Z])/g,' $1')}: ${p[k]}`} />
+          </Box>
+        );
+      }
+
+      return (
+        <div className="p-4">
+          <div className="flex gap-2 mb-4">
+            <Button onClick={loadFull}>Load full form set</Button>
+            <div className="flex gap-2 items-center">
+              <input value={newField} onChange={e=>setNewField(e.target.value)} placeholder="Add custom field" className="px-3 py-2 border border-black rounded-lg" />
+              <Button onClick={addCustomField}>Add</Button>
+            </div>
+          </div>
+          <Posture />
+          {catKeys.map(cat=> (
+            <Box key={cat} title={cat+" Measurements"}>
+              <div className="mb-2 text-sm">Drag bubbles to reorder. Enter values and choose units.</div>
+              <DraggableChips items={(c.measurementOrder?.[cat]||[])} onReorder={arr=>reorder(cat,arr)} />
+              <div className="grid md:grid-cols-3 gap-3 mt-3">
+                {(c.measurementOrder?.[cat]||[]).map(field=> (
+                  <div key={field} className="border border-black rounded-lg p-3">
+                    <div className="text-sm mb-1">{field}</div>
+                    <div className="flex gap-2">
+                      <input value={c.measurements?.[cat]?.[field]?.value||''} onChange={e=>setMeas(cat,field,{value:e.target.value})} className="flex-1 px-2 py-2 border border-black rounded-lg" />
+                      <select value={c.measurements?.[cat]?.[field]?.unit||'cm'} onChange={e=>setMeas(cat,field,{unit:e.target.value})} className="px-2 py-2 border border-black rounded-lg bg-white">
+                        <option value="cm">cm</option>
+                        <option value="inch">inch</option>
+                        <option value="mm">mm</option>
+                      </select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Box>
+          ))}
+        </div>
+      );
+    }
+
+    function OrderTab({client,onClientChange,fabrics,setFabrics,favs,setFavs,team}){
+      const [local,setLocal] = useState(()=>({
+        items: [], // multiple products inside single order
+        deposit: 0,
+        status: 'New',
+        assignedTo: ''
+      }));
+
+      // Derived total price
+      const totalPrice = (local.items||[]).reduce((s,it)=> s + (Number(it.price)||0) * (Number(it.qty)||1), 0);
+
+      function addProduct(type){
+        const panes = panesFromType(type);
+        const item = { id:'item_'+Date.now()+Math.random(), type, panes, fabric:'', panelFabrics:{}, design:{}, monograms:{}, embroideries:{}, qty:1, price:0 };
+        for(const p of PANELABLE){ item.design[p] = {}; item.monograms[p] = []; item.embroideries[p] = []; }
+        setLocal({...local, items:[...local.items, item]});
+      }
+      function deleteProduct(id){ setLocal({...local, items:(local.items||[]).filter(it=>it.id!==id)}); }
+      function dupProduct(id){ const it=local.items.find(x=>x.id===id); if(!it) return; const copy=deepClone(it); copy.id='item_'+Date.now()+Math.random(); setLocal({...local, items:[...local.items, copy]}); }
+      function moveProduct(id,dir){ const idx=(local.items||[]).findIndex(x=>x.id===id); if(idx<0) return; const arr=local.items.slice(); const ni = idx+dir; if(ni<0||ni>=arr.length) return; const [m]=arr.splice(idx,1); arr.splice(ni,0,m); setLocal({...local, items:arr}); }
+
+      function setItem(id,patch){ const arr=(local.items||[]).map(it=> it.id===id? {...it,...patch}:it); setLocal({...local, items:arr}); }
+      function setItemPaneFabric(id,pane,val){ const item=local.items.find(i=>i.id===id); if(!item) return; const n=deepClone(item); n.panelFabrics={...(n.panelFabrics||{}), [pane]:val}; setItem(id,n); }
+      function matchPaneFabric(id,pane,from){ const item=local.items.find(i=>i.id===id); if(!item) return; const val = (item.panelFabrics?.[from]||item.fabric||''); setItemPaneFabric(id,pane,val); }
+      function addFabricToLib(name){ const f=(name||'').trim(); if(!f) return; if(!fabrics.includes(f)){ const next=[...fabrics,f]; setFabrics(next); saveJSON(LS_KEYS.fabrics,next); } }
+
+      function setDesign(id,pane,key,val){ const arr=local.items.map(it=>{ if(it.id!==id) return it; const n=deepClone(it); n.design[pane]=n.design[pane]||{}; n.design[pane][key]=val; return n; }); setLocal({...local, items:arr}); }
+      function addMonogram(id,pane){ const arr=local.items.map(it=>{ if(it.id!==id) return it; const n=deepClone(it); n.monograms[pane]=n.monograms[pane]||[]; n.monograms[pane].push({location:'',text:'',font:'',color:'',size:''}); return n; }); setLocal({...local, items:arr}); }
+      function setMonogram(id,pane,i,patch){ const arr=local.items.map(it=>{ if(it.id!==id) return it; const n=deepClone(it); n.monograms[pane][i] = {...n.monograms[pane][i],...patch}; return n; }); setLocal({...local, items:arr}); }
+      function delMonogram(id,pane,i){ const arr=local.items.map(it=>{ if(it.id!==id) return it; const n=deepClone(it); n.monograms[pane].splice(i,1); return n; }); setLocal({...local, items:arr}); }
+      function addEmb(id,pane){ const arr=local.items.map(it=>{ if(it.id!==id) return it; const n=deepClone(it); n.embroideries[pane]=n.embroideries[pane]||[]; n.embroideries[pane].push({location:'',textOrArtwork:'',threadColors:'',size:'',notes:''}); return n; }); setLocal({...local, items:arr}); }
+      function setEmb(id,pane,i,patch){ const arr=local.items.map(it=>{ if(it.id!==id) return it; const n=deepClone(it); n.embroideries[pane][i] = {...n.embroideries[pane][i],...patch}; return n; }); setLocal({...local, items:arr}); }
+      function delEmb(id,pane,i){ const arr=local.items.map(it=>{ if(it.id!==id) return it; const n=deepClone(it); n.embroideries[pane].splice(i,1); return n; }); setLocal({...local, items:arr}); }
+
+      function saveFav(pane,design){ const key=pane.toLowerCase(); const store=deepClone(loadJSON(LS_KEYS.favs,{})); const arr=Array.isArray(store[key])?store[key]:[]; arr.push({name:'Fav '+new Date().toLocaleString(), design:deepClone(design||{})}); store[key]=arr; setFavs(store); saveJSON(LS_KEYS.favs,store); }
+      function applyFavToItem(itemId,pane,idx){ const store=loadJSON(LS_KEYS.favs,{}); const arr=Array.isArray(store[pane.toLowerCase()])?store[pane.toLowerCase()]:[]; const it=arr[idx]; if(!it) return; const items=local.items.map(x=>{ if(x.id!==itemId) return x; const n=deepClone(x); n.design[pane]=deepClone(it.design||{}); return n; }); setLocal({...local, items}); }
+
+      function saveOrder(){
+        const c=deepClone(client);
+        const order={ id:'ord_'+Date.now(), createdAt:Date.now(), items: deepClone(local.items||[]), price: totalPrice, deposit: Number(local.deposit)||0, balance: computeBalance(totalPrice, Number(local.deposit)||0), status: local.status, assignedTo: local.assignedTo, garments: (local.items||[]).map(i=>({id:idForGarment(i.type), name:i.type})), panelFabrics:{}, design:{}, monograms:{}, embroideries:{} };
+        c.orders=Array.isArray(c.orders)?c.orders:[]; c.orders.push(order); onClientChange(c);
+        setLocal({items:[],deposit:0,status:'New',assignedTo:''});
+      }
+
+      return (
+        <div className="p-4">
+          <Box title="Products">
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <span className="text-sm">Add:</span>
+              <select className="px-3 py-2 border border-black rounded-lg bg-white" onChange={e=>{ if(e.target.value){ addProduct(e.target.value); e.target.value=''; } }}>
+                <option value="">Choose a product…</option>
+                {GARMENT_NAMES.map(g=> <option key={g} value={g}>{g}</option>)}
+              </select>
+              <div className="text-sm opacity-70">Add multiple products (e.g., multiple 3-Piece Suits). Each product has its own fabric & design.</div>
+            </div>
+            <div className="grid gap-3">
+              {(local.items||[]).map((it,idx)=> (
+                <div key={it.id} className="border border-black rounded-xl p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div className="font-semibold">Item {idx+1} — {it.type}</div>
+                    <div className="flex gap-2">
+                      <Button onClick={()=>moveProduct(it.id,-1)}>↑</Button>
+                      <Button onClick={()=>moveProduct(it.id,1)}>↓</Button>
+                      <Button onClick={()=>dupProduct(it.id)}>Duplicate</Button>
+                      <Button onClick={()=>deleteProduct(it.id)}>Delete</Button>
+                    </div>
+                  </div>
+
+                  <div className="grid md:grid-cols-3 gap-3">
+                    <div>
+                      <div className="text-sm mb-1">Quantity</div>
+                      <input type="number" min="1" value={it.qty} onChange={e=>setItem(it.id,{qty:Math.max(1,Number(e.target.value)||1)})} className="w-full px-3 py-2 border border-black rounded-lg" />
+                    </div>
+                    <div>
+                      <div className="text-sm mb-1">Price (per unit)</div>
+                      <input type="number" value={it.price} onChange={e=>setItem(it.id,{price:Number(e.target.value)||0})} className="w-full px-3 py-2 border border-black rounded-lg" />
+                    </div>
+                    <div>
+                      <div className="text-sm mb-1">Line Total</div>
+                      <input readOnly value={(Number(it.price)||0)*(Number(it.qty)||1)} className="w-full px-3 py-2 border border-black rounded-lg bg-gray-100" />
+                    </div>
+                  </div>
+
+                  <div className="mt-3 border-t border-black pt-3">
+                    <div className="font-medium mb-2">Fabric</div>
+                    <div className="flex flex-col md:flex-row gap-2 md:items-center">
+                      <input list={`fabricLib_${it.id}`} value={it.fabric||''} onChange={e=>setItem(it.id,{fabric:e.target.value})} placeholder="Fabric name/code for this item" className="flex-1 px-3 py-2 border border-black rounded-lg" />
+                      <datalist id={`fabricLib_${it.id}`}>{(loadJSON(LS_KEYS.fabrics,[])).map(f=> <option key={f} value={f} />)}</datalist>
+                      <Button onClick={()=>addFabricToLib(it.fabric)}>Add to Library</Button>
+                    </div>
+                    <div className="mt-2 space-y-2">
+                      {(it.panes||[]).map(p=> (
+                        <div key={p} className="flex flex-col md:flex-row md:items-center gap-2">
+                          <div className="text-sm md:w-28">{p} fabric</div>
+                          <input list={`fabricLib_${it.id}`} value={it.panelFabrics?.[p]||''} onChange={e=>{ const v=e.target.value; const nn=deepClone(it); nn.panelFabrics={...(nn.panelFabrics||{}),[p]:v}; setItem(it.id,nn); }} className="flex-1 px-2 py-1 border border-black rounded-lg" />
+                          <select value="" onChange={e=>{ const from=e.target.value; if(!from) return; matchPaneFabric(it.id,p,from); e.target.value=''; }} className="md:w-40 w-full px-2 py-1 border border-black rounded-lg bg-white">
+                            <option value="">Match…</option>
+                            {(it.panes||[]).filter(x=>x!==p).map(x=> <option key={x} value={x}>with {x}</option>)}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {(it.panes||[]).map(pane=> (
+                    <div key={pane} className="mt-4">
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="font-semibold">{pane} Design</div>
+                        <div className="flex gap-2">
+                          <Button onClick={()=>saveFav(pane, it.design?.[pane]||{})}>Save Favourite</Button>
+                          <select onChange={e=>{ const idx=Number(e.target.value); if(!isNaN(idx)) applyFavToItem(it.id,pane,idx); e.target.value=''; }} className="px-3 py-2 border border-black rounded-lg bg-white">
+                            <option value="">Apply Favourite…</option>
+                            {(loadJSON(LS_KEYS.favs,{})[pane.toLowerCase()]||[]).map((fv,i)=> <option key={i} value={i}>{fv.name||('Fav '+(i+1))}</option>)}
+                          </select>
+                        </div>
+                      </div>
+                      <div className="grid md:grid-cols-3 gap-3">
+                        {Object.entries(DESIGN_OPTIONS[pane]||{}).map(([k,opts])=> (
+                          <div key={k}>
+                            <div className="text-sm mb-1">{k}</div>
+                            {Array.isArray(opts) ? (
+                              <select value={it.design?.[pane]?.[k]||''} onChange={e=>setDesign(it.id,pane,k,e.target.value)} className="w-full px-3 py-2 border border-black rounded-lg bg-white">
+                                <option value="">Select…</option>
+                                {opts.map(o=> <option key={o} value={o}>{o}</option>)}
+                              </select>
+                            ) : opts==='textarea' ? (
+                              <TextArea value={it.design?.[pane]?.[k]||''} onChange={v=>setDesign(it.id,pane,k,v)} rows={3} />
+                            ) : (
+                              <Input value={it.design?.[pane]?.[k]||''} onChange={v=>setDesign(it.id,pane,k,v)} placeholder="Enter" />
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="mt-3 grid md:grid-cols-2 gap-3">
+                        <div>
+                          <div className="font-semibold mb-2">Monograms</div>
+                          <Button onClick={()=>addMonogram(it.id,pane)} className="mb-2">Add Row</Button>
+                          {(it.monograms?.[pane]||[]).map((m,i)=> (
+                            <div key={i} className="grid grid-cols-5 gap-2 mb-2">
+                              <Input value={m.location} onChange={v=>setMonogram(it.id,pane,i,{location:v})} placeholder="Location" />
+                              <Input value={m.text} onChange={v=>setMonogram(it.id,pane,i,{text:v})} placeholder="Text" />
+                              <Input value={m.font} onChange={v=>setMonogram(it.id,pane,i,{font:v})} placeholder="Font" />
+                              <Input value={m.color} onChange={v=>setMonogram(it.id,pane,i,{color:v})} placeholder="Color" />
+                              <Input value={m.size} onChange={v=>setMonogram(it.id,pane,i,{size:v})} placeholder="Size" />
+                              <div className="col-span-5"><Button onClick={()=>delMonogram(it.id,pane,i)}>Remove</Button></div>
+                            </div>
+                          ))}
+                        </div>
+                        <div>
+                          <div className="font-semibold mb-2">Embroidery</div>
+                          <Button onClick={()=>addEmb(it.id,pane)} className="mb-2">Add Row</Button>
+                          {(it.embroideries?.[pane]||[]).map((m,i)=> (
+                            <div key={i} className="grid grid-cols-5 gap-2 mb-2">
+                              <Input value={m.location} onChange={v=>setEmb(it.id,pane,i,{location:v})} placeholder="Location" />
+                              <Input value={m.textOrArtwork} onChange={v=>setEmb(it.id,pane,i,{textOrArtwork:v})} placeholder="Text / Artwork" />
+                              <Input value={m.threadColors} onChange={v=>setEmb(it.id,pane,i,{threadColors:v})} placeholder="Thread colors" />
+                              <Input value={m.size} onChange={v=>setEmb(it.id,pane,i,{size:v})} placeholder="Size" />
+                              <Input value={m.notes} onChange={v=>setEmb(it.id,pane,i,{notes:v})} placeholder="Notes" />
+                              <div className="col-span-5"><Button onClick={()=>delEmb(it.id,pane,i)}>Remove</Button></div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </Box>
+
+          <div className="grid md:grid-cols-3 gap-4">
+            <Box title="Pricing (Order)">
+              <div className="grid grid-cols-3 gap-2 items-end">
+                <div><div className="text-sm mb-1">Items Total</div><input readOnly value={totalPrice} className="w-full px-3 py-2 border border-black rounded-lg bg-gray-100" /></div>
+                <div><div className="text-sm mb-1">Deposit</div><input type="number" value={local.deposit} onChange={e=>setLocal({...local,deposit:Number(e.target.value)||0})} className="w-full px-3 py-2 border border-black rounded-lg" /></div>
+                <div><div className="text-sm mb-1">Balance</div><input readOnly value={computeBalance(totalPrice, local.deposit)} className="w-full px-3 py-2 border border-black rounded-lg bg-gray-100" /></div>
+              </div>
+            </Box>
+
+            <Box title="Status & Assignment">
+              <div className="grid grid-cols-2 gap-2">
+                <div><div className="text-sm mb-1">Status</div><Select value={local.status} onChange={v=>setLocal({...local,status:v})} options={STATUS_LIST} /></div>
+                <div><div className="text-sm mb-1">Assigned to</div>
+                  <select value={local.assignedTo||''} onChange={e=>setLocal({...local,assignedTo:e.target.value})} className="w-full px-3 py-2 border border-black rounded-lg bg-white">
+                    <option value="">Unassigned</option>
+                    {(loadJSON(LS_KEYS.team,[])).map(t=> <option key={t.id} value={t.name}>{t.name}</option>)}
+                  </select>
+                </div>
+              </div>
+            </Box>
+
+            <Box title="Actions">
+              <div className="flex items-center gap-2"><Button onClick={saveOrder}>Save Order</Button><div className="text-sm opacity-70">Saved under this client and visible in Orders tab.</div></div>
+            </Box>
+          </div>
+        </div>
+      );
+    }
+
+    function OrdersTab({clients,setClients,team}){
+      const [q,setQ] = useState('');
+      const [status,setStatus] = useState('All');
+      const flat = []; for(const c of clients){ for(const o of (c.orders||[])){ flat.push({clientId:c.id, clientName:c.name, order:o}); } }
+      const filtered = flat.filter(x=>{ const t=(q||'').toLowerCase(); const garmentSummary=(x.order.items?.map(i=>i.type).join(', ') || (x.order.garments||[]).map(g=>g.name).join(', ')); const hit=[x.clientName, garmentSummary].join(' ').toLowerCase().includes(t); const statusOk=status==='All'||x.order.status===status; return hit&&statusOk; });
+      function updateOrder(clientId,orderId,patch){ const next=clients.map(c=>{ if(c.id!==clientId) return c; const cc=deepClone(c); cc.orders=(cc.orders||[]).map(o=> o.id===orderId? {...o,...patch, price: (patch.items? patch.items.reduce((s,it)=> s+(Number(it.price)||0)*(Number(it.qty)||1),0) : o.price), balance: computeBalance((patch.price??o.price), (patch.deposit??o.deposit)) }:o); return cc; }); setClients(next); saveJSON(LS_KEYS.clients,next); }
+      function deleteOrder(clientId,orderId){ const next=clients.map(c=>{ if(c.id!==clientId) return c; const cc=deepClone(c); cc.orders=(cc.orders||[]).filter(o=>o.id!==orderId); return cc; }); setClients(next); saveJSON(LS_KEYS.clients,next); }
+      return (
+        <div className="p-4">
+          <div className="flex gap-2 mb-3"><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Search client / garments" className="px-3 py-2 border border-black rounded-lg" /><select value={status} onChange={e=>setStatus(e.target.value)} className="px-3 py-2 border border-black rounded-lg bg-white"><option>All</option>{STATUS_LIST.map(s=> <option key={s}>{s}</option>)}</select></div>
+          <div className="overflow-auto">
+            <table className="w-full border border-black text-sm">
+              <thead><tr className="bg-black text-white"><th className="p-2 border-r border-white">Client</th><th className="p-2 border-r border-white">Products</th><th className="p-2 border-r border-white">Total Price</th><th className="p-2 border-r border-white">Deposit</th><th className="p-2 border-r border-white">Balance</th><th className="p-2 border-r border-white">Status</th><th className="p-2 border-r border-white">Assigned</th><th className="p-2">Actions</th></tr></thead>
+              <tbody>
+                {filtered.map((x,i)=> (
+                  <tr key={i} className={(x.order.crossedOut? 'line-through opacity-60':'')}>
+                    <td className="p-2 border-t border-black">{x.clientName}</td>
+                    <td className="p-2 border-t border-black">{x.order.items?.map(it=> `${it.qty}× ${it.type}`).join(', ') || (x.order.garments||[]).map(g=>g.name).join(', ')}</td>
+                    <td className="p-2 border-t border-black">{x.order.price}</td>
+                    <td className="p-2 border-t border-black"><input type="number" value={x.order.deposit} onChange={e=>updateOrder(x.clientId,x.order.id,{deposit:Number(e.target.value)})} className="w-24 px-2 py-1 border border-black rounded" /></td>
+                    <td className="p-2 border-t border-black">{computeBalance(x.order.price,x.order.deposit)}</td>
+                    <td className="p-2 border-t border-black"><select value={x.order.status} onChange={e=>updateOrder(x.clientId,x.order.id,{status:e.target.value})} className="px-2 py-1 border border-black rounded bg-white">{STATUS_LIST.map(s=> <option key={s}>{s}</option>)}</select></td>
+                    <td className="p-2 border-t border-black"><select value={x.order.assignedTo||''} onChange={e=>updateOrder(x.clientId,x.order.id,{assignedTo:e.target.value})} className="px-2 py-1 border border-black rounded bg-white"><option value="">Unassigned</option>{team.map(t=> <option key={t.id} value={t.name}>{t.name}</option>)}</select></td>
+                    <td className="p-2 border-t border-black flex gap-2"><Button onClick={()=>updateOrder(x.clientId,x.order.id,{crossedOut:!x.order.crossedOut})}>{x.order.crossedOut?'Uncross':'Cross-out'}</Button><Button onClick={()=>deleteOrder(x.clientId,x.order.id)}>Delete</Button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    function AlterationTab({client,onClientChange}){
+      const [entry,setEntry] = useState({date:'',context:'Trial 1',orderRef:'',garment:'',area:'',change:'',unit:'cm',reason:'',charged:'No',amount:'',notes:'',photos:[]});
+      async function onFiles(e){ const files=Array.from(e.target.files||[]); const urls=[]; for(const f of files){ urls.push(await fileToDataUrl(f)); } setEntry({...entry, photos:[...entry.photos, ...urls]}); }
+      function add(){ const c=deepClone(client); c.alterationLog=c.alterationLog||[]; c.alterationLog.push({...entry,id:'alt_'+Date.now()}); onClientChange(c); setEntry({date:'',context:'Trial 1',orderRef:'',garment:'',area:'',change:'',unit:'cm',reason:'',charged:'No',amount:'',notes:'',photos:[]}); }
+      function del(id){ const c=deepClone(client); c.alterationLog=(c.alterationLog||[]).filter(x=>x.id!==id); onClientChange(c); }
+      function exportLog(){ const blob=new Blob([JSON.stringify(client.alterationLog||[],null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=(client.name||'client')+'_alterations.json'; a.click(); }
+      return (
+        <div className="p-4">
+          <Box title="Add Entry">
+            <div className="grid md:grid-cols-4 gap-2">
+              <input type="date" value={entry.date} onChange={e=>setEntry({...entry,date:e.target.value})} className="px-3 py-2 border border-black rounded" />
+              <select value={entry.context} onChange={e=>setEntry({...entry,context:e.target.value})} className="px-3 py-2 border border-black rounded bg-white">{['Trial 1','Trial 2','After Delivery','Reorder','Other'].map(x=> <option key={x}>{x}</option>)}</select>
+              <Input value={entry.orderRef} onChange={v=>setEntry({...entry,orderRef:v})} placeholder="Order ref (optional)" />
+              <select value={entry.garment} onChange={e=>setEntry({...entry,garment:e.target.value})} className="px-3 py-2 border border-black rounded bg-white"><option value="">Garment…</option>{GARMENT_NAMES.map(g=> <option key={g}>{g}</option>)}</select>
+              <Input value={entry.area} onChange={v=>setEntry({...entry,area:v})} placeholder="Area" />
+              <Input value={entry.change} onChange={v=>setEntry({...entry,change:v})} placeholder="Change" />
+              <select value={entry.unit} onChange={e=>setEntry({...entry,unit:e.target.value})} className="px-3 py-2 border border-black rounded bg-white">{['cm','mm','inch'].map(u=> <option key={u}>{u}</option>)}</select>
+              <select value={entry.reason} onChange={e=>setEntry({...entry,reason:e.target.value})} className="px-3 py-2 border border-black rounded bg-white">{['Fit','Preference','Damage','Other'].map(r=> <option key={r}>{r}</option>)}</select>
+              <select value={entry.charged} onChange={e=>setEntry({...entry,charged:e.target.value})} className="px-3 py-2 border border-black rounded bg-white">{['Yes','No'].map(r=> <option key={r}>{r}</option>)}</select>
+              <Input value={entry.amount} onChange={v=>setEntry({...entry,amount:v})} placeholder="Amount" />
+              <div className="md:col-span-2"><TextArea value={entry.notes} onChange={v=>setEntry({...entry,notes:v})} placeholder="Notes" /></div>
+              <label className="col-span-4 border border-black rounded-lg p-2 text-center cursor-pointer">Upload Photos<input type="file" accept="image/*" multiple className="hidden" onChange={onFiles} /></label>
+              <div className="col-span-4 flex gap-2 flex-wrap">{entry.photos.map((u,i)=> <img key={i} src={u} alt="" className="h-16 w-16 object-cover border border-black rounded" />)}</div>
+              <div className="col-span-4"><Button onClick={add}>Save Entry</Button></div>
+            </div>
+          </Box>
+          <Box title="Log" actions={<Button onClick={exportLog}>Export</Button>}>
+            <div className="grid gap-3">
+              {(client.alterationLog||[]).slice().reverse().map(x=> (
+                <div key={x.id} className="border border-black rounded p-3">
+                  <div className="text-sm mb-1">{x.date} · {x.context} · {x.garment} · {x.area} · {x.change}{x.unit}</div>
+                  <div className="text-xs opacity-70 mb-2">Reason: {x.reason} · Charged: {x.charged} {x.amount?('('+x.amount+')'):''}</div>
+                  {x.notes? <div className="mb-2 text-sm">{x.notes}</div>:null}
+                  <div className="flex gap-2 flex-wrap">{(x.photos||[]).map((u,i)=> <img key={i} src={u} className="h-16 w-16 object-cover border border-black rounded" />)}</div>
+                  <div className="mt-2"><Button onClick={()=>del(x.id)}>Delete</Button></div>
+                </div>
+              ))}
+            </div>
+          </Box>
+        </div>
+      );
+    }
+
+    function FilesTab({client,onClientChange}){
+      async function onUpload(e){ const files=Array.from(e.target.files||[]); const list=[]; for(const f of files){ list.push({ id:'file_'+Date.now()+Math.random(), name:f.name, type:f.type||'application/octet-stream', dataUrl: await fileToDataUrl(f), createdAt: Date.now() }); } const c=deepClone(client); c.files=(c.files||[]).concat(list); onClientChange(c); }
+      function delFile(id){ const c=deepClone(client); c.files=(c.files||[]).filter(f=>f.id!==id); onClientChange(c); }
+      function addLink(){ const title=prompt('Title'); const url=prompt('URL'); if(!title||!url) return; const c=deepClone(client); c.links=(c.links||[]).concat([{id:'lnk_'+Date.now(),title,url}]); onClientChange(c); }
+      function delLink(id){ const c=deepClone(client); c.links=(c.links||[]).filter(l=>l.id!==id); onClientChange(c); }
+      return (
+        <ErrorBoundary>
+          <div className="p-4">
+            {client?.info?.driveFolderUrl? (<a target="_blank" rel="noopener" href={client.info.driveFolderUrl} className="inline-block mb-3 px-3 py-2 border border-black rounded-lg hover:bg-black hover:text-white">Open Drive Folder</a>):null}
+            <Box title="Upload Files"><label className="border border-black rounded-lg p-3 inline-block cursor-pointer">Choose files<input type="file" multiple className="hidden" onChange={onUpload} /></label></Box>
+            <Box title="Files">
+              <div className="grid md:grid-cols-3 gap-3">
+                {(client.files||[]).map(f=> (
+                  <div key={f.id} className="border border-black rounded p-2">
+                    <div className="text-sm font-semibold mb-1 break-all">{f.name}</div>
+                    {String(f.type).startsWith('image/') ? (
+                      <img src={f.dataUrl} alt="" className="w-full h-40 object-cover border border-black rounded" />
+                    ) : (String(f.type).includes('pdf') ? (
+                      <object data={f.dataUrl} type="application/pdf" className="w-full h-40 border border-black rounded"></object>
+                    ) : (
+                      <a href={f.dataUrl} download={f.name} className="underline">Download</a>
+                    ))}
+                    <div className="mt-2"><Button onClick={()=>delFile(f.id)}>Delete</Button></div>
+                  </div>
+                ))}
+              </div>
+            </Box>
+            <Box title="External Links" actions={<Button onClick={addLink}>Add Link</Button>}>
+              <div className="grid gap-2">{(client.links||[]).map(l=> (
+                <div key={l.id} className="flex items-center justify-between border border-black rounded p-2">
+                  <a href={l.url} target="_blank" rel="noopener" className="underline break-all">{l.title}</a>
+                  <Button onClick={()=>delLink(l.id)}>Delete</Button>
+                </div>))}
+              </div>
+            </Box>
+          </div>
+        </ErrorBoundary>
+      );
+    }
+
+    function SummaryTab({client}){
+      const orders = client.orders||[];
+      const revenue = orders.reduce((a,b)=>a+(Number(b.price)||0),0);
+      const outstanding = orders.reduce((a,b)=>a+computeBalance(b.price,b.deposit),0);
+      const byStatus = STATUS_LIST.map(s=> ({s, n: orders.filter(o=>o.status===s).length}));
+      const fabrics = {}; for(const o of orders){ for(const it of (o.items||[])){ const f=it.fabric||''; if(!f) continue; fabrics[f]=(fabrics[f]||0)+1; } }
+      const topFabrics = Object.entries(fabrics).sort((a,b)=>b[1]-a[1]).slice(0,5);
+      function copySummary(){ const text=`Client: ${client.name||''}\nPhone: ${client.phone||''}\nEmail: ${client.email||''}\nOrders: ${orders.length}\nRevenue: ${revenue}\nOutstanding: ${outstanding}`; navigator.clipboard.writeText(text); alert('Summary copied'); }
+      function exportClient(){ const blob=new Blob([JSON.stringify(client,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=(client.name||'client')+'.json'; a.click(); }
+      return (
+        <div className="p-4 grid md:grid-cols-2 gap-4">
+          <Box title="Contact"><div>{client.name||''}</div><div className="text-sm opacity-70">{client.phone||''} {client.email?('· '+client.email):''}</div></Box>
+          <Box title="Numbers" actions={<Button onClick={copySummary}>Copy</Button>}>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="border border-black rounded p-3 text-center"><div className="text-xs">Orders</div><div className="text-2xl font-bold">{orders.length}</div></div>
+              <div className="border border-black rounded p-3 text-center"><div className="text-xs">Revenue</div><div className="text-2xl font-bold">{revenue}</div></div>
+              <div className="border border-black rounded p-3 text-center"><div className="text-xs">Outstanding</div><div className="text-2xl font-bold">{outstanding}</div></div>
+            </div>
+          </Box>
+          <Box title="Status Breakdown"><div className="grid grid-cols-3 gap-2">{byStatus.map(x=> (<div key={x.s} className="border border-black rounded p-2 text-center"><div className="text-xs">{x.s}</div><div className="text-xl font-bold">{x.n}</div></div>))}</div></Box>
+          <Box title="Top Fabrics"><div className="grid gap-1">{topFabrics.map(([f,n])=> <div key={f} className="text-sm">{f}: {n}</div>)}{topFabrics.length===0? <div className="text-sm opacity-70">No data</div>:null}</div></Box>
+        </div>
+      );
+    }
+
+    function DashboardTab({clients,team}){
+      const allOrders = clients.flatMap(c=> (c.orders||[]).map(o=> ({...o, client:c})));
+      const revenue = allOrders.reduce((a,b)=>a+(Number(b.price)||0),0);
+      const outstanding = allOrders.reduce((a,b)=>a+computeBalance(b.price,b.deposit),0);
+      const byStatus = STATUS_LIST.map(s=> ({s, n: allOrders.filter(o=>o.status===s).length}));
+      const staffLoad = team.map(t=> ({name:t.name, n: allOrders.filter(o=>o.assignedTo===t.name).length}));
+      const fabrics = {}; const garmentMix = {};
+      for(const o of allOrders){
+        for(const it of (o.items||[])){ const f=it.fabric||''; if(f) fabrics[f]=(fabrics[f]||0)+1; garmentMix[it.type]=(garmentMix[it.type]||0)+ (Number(it.qty)||1); }
+      }
+      const topFabrics = Object.entries(fabrics).sort((a,b)=>b[1]-a[1]).slice(0,5);
+      const topGarments = Object.entries(garmentMix).sort((a,b)=>b[1]-a[1]).slice(0,6);
+      const latest = allOrders.slice().sort((a,b)=> (b.createdAt||0)-(a.createdAt||0)).slice(0,8);
+      return (
+        <div className="p-4 grid lg:grid-cols-2 gap-4">
+          <Box title="Revenue / Outstanding"><div className="grid grid-cols-2 gap-2"><div className="border border-black rounded p-4 text-center"><div className="text-xs">Revenue</div><div className="text-3xl font-bold">{revenue}</div></div><div className="border border-black rounded p-4 text-center"><div className="text-xs">Outstanding</div><div className="text-3xl font-bold">{outstanding}</div></div></div></Box>
+          <Box title="Status Breakdown"><div className="grid grid-cols-3 gap-2">{byStatus.map(x=> (<div key={x.s} className="border border-black rounded p-3 text-center"><div className="text-xs">{x.s}</div><div className="text-xl font-bold">{x.n}</div></div>))}</div></Box>
+          <Box title="Top Fabrics"><div className="grid gap-1">{topFabrics.map(([f,n])=> <div key={f} className="text-sm">{f}: {n}</div>)}{topFabrics.length===0? <div className="text-sm opacity-70">No data</div>:null}</div></Box>
+          <Box title="Garment Mix"><div className="grid gap-1">{topGarments.map(([g,n])=> <div key={g} className="text-sm">{g}: {n}</div>)}{topGarments.length===0? <div className="text-sm opacity-70">No data</div>:null}</div></Box>
+          <Box title="Staff Workload"><div className="grid gap-1">{staffLoad.map(x=> <div key={x.name} className="text-sm">{x.name}: {x.n}</div>)}{team.length===0? <div className="text-sm opacity-70">No team yet</div>:null}</div></Box>
+          <Box title="Latest Orders"><div className="grid gap-2">{latest.map((o,i)=> (<div key={i} className="border border-black rounded p-2 text-sm"><div className="font-semibold">{o.client?.name||''}</div><div>{o.items?.map(it=>`${it.qty}× ${it.type}`).join(', ')}</div><div className="opacity-70">{new Date(o.createdAt||Date.now()).toLocaleString()}</div></div>))}{latest.length===0? <div className="text-sm opacity-70">No orders yet</div>:null}</div></Box>
+        </div>
+      );
+    }
+
+    function ManageTab({team,setTeam,fabrics,setFabrics,setFavs}){
+      const [name,setName] = useState('');
+      const [role,setRole] = useState('');
+      function add(){ const arr=team.concat([{id:'t_'+Date.now(),name,role}]); setTeam(arr); saveJSON(LS_KEYS.team,arr); setName(''); setRole(''); }
+      function del(id){ const arr=team.filter(t=>t.id!==id); setTeam(arr); saveJSON(LS_KEYS.team,arr); }
+      function addFabric(){ const f=prompt('Fabric name/code'); if(!f) return; if(!fabrics.includes(f)){ const arr=fabrics.concat([f]); setFabrics(arr); saveJSON(LS_KEYS.fabrics,arr);} }
+      function delFabric(f){ const arr=fabrics.filter(x=>x!==f); setFabrics(arr); saveJSON(LS_KEYS.fabrics,arr); }
+      function clearFavs(){ if(confirm('Clear all favourites?')){ setFavs({}); saveJSON(LS_KEYS.favs,{}); } }
+      return (
+        <div className="p-4 grid md:grid-cols-2 gap-4">
+          <Box title="Team">
+            <div className="flex gap-2 mb-2"><Input value={name} onChange={setName} placeholder="Name" /><Input value={role} onChange={setRole} placeholder="Role" /><Button onClick={add}>Add</Button></div>
+            <div className="grid gap-2">{team.map(t=> (<div key={t.id} className="flex items-center justify-between border border-black rounded p-2"><div>{t.name} <span className="opacity-70 text-sm">{t.role}</span></div><Button onClick={()=>del(t.id)}>Delete</Button></div>))}{team.length===0? <div className="text-sm opacity-70">No team yet</div>:null}</div>
+          </Box>
+          <Box title="Fabric Library" actions={<Button onClick={addFabric}>Add Fabric</Button>}>
+            <div className="grid gap-2">{fabrics.map(f=> (<div key={f} className="flex items-center justify-between border border-black rounded p-2"><div className="break-all">{f}</div><Button onClick={()=>delFabric(f)}>Delete</Button></div>))}{fabrics.length===0? <div className="text-sm opacity-70">No fabrics yet</div>:null}</div>
+          </Box>
+          <Box title="Favourites"><Button onClick={clearFavs}>Clear All Favourites</Button></Box>
+        </div>
+      );
+    }
+
+    function App(){
+      const init = readAllState();
+      const [clients,setClients] = useState(init.clients);
+      const [fabrics,setFabrics] = useState(init.fabrics);
+      const [favs,setFavs] = useState(init.favs);
+      const [team,setTeam] = useState(init.team);
+      const [tab,setTab] = useState('Dashboard');
+      const [selectedId,setSelectedId] = useState(clients[0]?.id||null);
+
+      useEffect(()=>{ saveJSON(LS_KEYS.clients, clients); },[clients]);
+
+      function addClient(){ const c={ id:'cli_'+Date.now(), name:'', phone:'', email:'', info:{address:'',driveFolderUrl:''}, measurements:{Jacket:{},Pants:{},Shirt:{},Vest:{},Custom:{}}, measurementOrder:{Jacket:deepClone(MEAS_SCHEMA.Jacket), Pants:deepClone(MEAS_SCHEMA.Pants), Shirt:deepClone(MEAS_SCHEMA.Shirt), Vest:deepClone(MEAS_SCHEMA.Vest), Custom:[]}, posture:deepClone(DEFAULT_POSTURE), postureOrder:deepClone(DEFAULT_POSTURE_ORDER), orders:[], alterationLog:[], files:[], links:[], createdAt: Date.now() }; const arr=[c].concat(clients); setClients(arr); setSelectedId(c.id); }
+      function deleteClient(){ if(!selectedId) return; if(!confirm('Delete this client?')) return; const arr=clients.filter(c=>c.id!==selectedId); setClients(arr); setSelectedId(arr[0]?.id||null); }
+      function onClientChange(c){ setClients(clients.map(x=> x.id===c.id? c : x)); }
+      function exportClients(){ const blob=new Blob([JSON.stringify(clients,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='darzi_clients.json'; a.click(); }
+      function importClients(e){ const file=e.target.files?.[0]; if(!file) return; const r=new FileReader(); r.onload=()=>{ try{ const arr=JSON.parse(r.result); if(Array.isArray(arr)){ setClients(arr); alert('Imported'); } else alert('Invalid clients JSON'); }catch(err){ alert('Invalid JSON'); } }; r.readAsText(file); }
+      function backupAll(){ const data={ [LS_KEYS.clients]:clients, [LS_KEYS.fabrics]:fabrics, [LS_KEYS.favs]:favs, [LS_KEYS.team]:team }; const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='darzi_backup_all.json'; a.click(); }
+      function restoreAll(e){ const f=e.target.files?.[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ const obj=JSON.parse(r.result); if(obj && typeof obj==='object'){ const c=obj[LS_KEYS.clients]||[]; const fa=obj[LS_KEYS.fabrics]||[]; const fv=obj[LS_KEYS.favs]||{}; const tm=obj[LS_KEYS.team]||[]; setClients(Array.isArray(c)?c:[]); setFabrics(Array.isArray(fa)?fa:[]); setFavs(fv||{}); setTeam(Array.isArray(tm)?tm:[]); } }catch(err){ alert('Invalid backup file'); } }; r.readAsText(f); }
+      function resetAll(){ if(!confirm('This will clear all local data. Continue?')) return; localStorage.removeItem(LS_KEYS.clients); localStorage.removeItem(LS_KEYS.fabrics); localStorage.removeItem(LS_KEYS.favs); localStorage.removeItem(LS_KEYS.team); const s=readAllState(); setClients(s.clients); setFabrics(s.fabrics); setFavs(s.favs); setTeam(s.team); setSelectedId(null); setTab('Dashboard'); }
+
+      const tabs = ['Dashboard','Info','Measurements','Order','Orders','Alteration Log','Files','Summary','Manage'];
+      const selected = clients.find(c=>c.id===selectedId)||null;
+
+      try{ console.assert('a\r\nb'.split(/\r?\n/).length===2, 'CRLF split'); console.assert(['a','b'].join('\n')==='a\nb', 'newline join'); console.assert(idForGarment('Jacket')==='gar_jacket', 'garment id helper'); console.assert(STATUS_LIST.includes('Ready'), 'status list contains Ready'); }catch(e){ console.warn('Self-test failed', e); }
+
+      return (
+        <div className="h-full flex">
+          <Sidebar clients={clients} selectedId={selectedId} onSelect={setSelectedId} onAdd={addClient} onDelete={deleteClient} onExport={exportClients} onImport={importClients} onBackup={backupAll} onRestore={restoreAll} onReset={resetAll} />
+          <div className="flex-1 h-full flex flex-col">
+            <TabBar tabs={tabs} tab={tab} setTab={setTab} />
+            <div className="flex-1 overflow-auto">
+              {tab==='Dashboard' && <DashboardTab clients={clients} team={team} />}
+              {tab==='Info' && (selected ? <InfoTab client={selected} onChange={onClientChange} /> : <div className="p-4">Select a client</div>)}
+              {tab==='Measurements' && (selected ? <ErrorBoundary><MeasurementsTab client={selected} onClientChange={onClientChange} /></ErrorBoundary> : <div className="p-4">Select a client</div>)}
+              {tab==='Order' && (selected ? <OrderTab client={selected} onClientChange={onClientChange} fabrics={fabrics} setFabrics={setFabrics} favs={favs} setFavs={setFavs} team={team} /> : <div className="p-4">Select a client</div>)}
+              {tab==='Orders' && <OrdersTab clients={clients} setClients={setClients} team={team} />}
+              {tab==='Alteration Log' && (selected ? <AlterationTab client={selected} onClientChange={onClientChange} /> : <div className="p-4">Select a client</div>)}
+              {tab==='Files' && (selected ? <FilesTab client={selected} onClientChange={onClientChange} /> : <div className="p-4">Select a client</div>)}
+              {tab==='Summary' && (selected ? <SummaryTab client={selected} /> : <div className="p-4">Select a client</div>)}
+              {tab==='Manage' && <ManageTab team={team} setTeam={setTeam} fabrics={fabrics} setFabrics={setFabrics} setFavs={setFavs} />}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+  </script>
+</body>
+</html>
+```
